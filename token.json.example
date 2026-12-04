@@ -1,9 +1,3 @@
 {
-  "BOT_TOKEN": "123456789:AAHxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-  "TG_API_BASE": "",
-  "AI_API_KEY": "YOUR_API_KEY",
-  "AI_BASE_URL": "https://api.openai.com/v1",
-  "AI_MODEL": "gpt-4o-mini",
-  "MAX_QUERIES_PER_DAY": 0,
-  "MAX_UPLOAD_MB": 0
+  "DEPRECATED": "This template is retired. Use .env.example; the supported launcher is run.sh."
 }
