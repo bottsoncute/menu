@@ -27,45 +27,30 @@ from core.ipa_tool import IpaTool
 from core.obfuscator import obfuscate_file
 
 
-def load_token_json(path: str = "token.json") -> None:
-    """token.json được ưu tiên hơn .env. Nhận cả key HOA và key thường."""
-    if not os.path.isfile(path):
-        return
-    try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-    except Exception as e:
-        print("token.json lỗi:", e)
-        return
-    if not isinstance(data, dict):
-        return
-    for k, v in data.items():
-        if isinstance(v, (dict, list)):
-            continue
-        key = str(k).strip().upper()
-        if key == "TOKEN":
-            key = "BOT_TOKEN"
-        os.environ.setdefault(key, str(v))
-
-
 def load_env(path: str = ".env") -> None:
-    if not os.path.isfile(path):
+    """Load KEY=VALUE settings from .env without overriding exported variables."""
+    env_path = Path(path)
+    if not env_path.is_file():
         return
-    for line in open(path, encoding="utf-8"):
-        line = line.strip()
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
-        k, v = line.split("=", 1)
-        os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key:
+            os.environ.setdefault(key, value)
 
 
-load_token_json()   # ưu tiên: token.json
-load_env()          # dự phòng: .env
+# Load .env before importing modules that read AI settings from the environment.
+load_env()
 
 TOKEN = os.environ.get("BOT_TOKEN", "")
 API_BASE = os.environ.get("TG_API_BASE", "https://api.telegram.org").rstrip("/")
 WORK = Path(os.environ.get("WORK_DIR", "./work")).resolve()
 OUT = Path(os.environ.get("OUT_DIR", "./out")).resolve()
-MAX_MB = int(os.environ.get("MAX_UPLOAD_MB", "0"))  # 0 = không chặn phía bot (chỉ còn trần Telegram)
+MAX_MB = int(os.environ.get("MAX_UPLOAD_MB", "0"))  # 0 = không chặn phía bot
 
 WORK.mkdir(parents=True, exist_ok=True)
 OUT.mkdir(parents=True, exist_ok=True)
@@ -137,6 +122,7 @@ def download(file_id: str, dest: Path) -> Path:
 def upload(chat_id: int, path: Path, caption: str) -> None:
     boundary = uuid.uuid4().hex
     body = WORK / f"up-{uuid.uuid4().hex}.tmp"
+    req = None
     try:
         with open(body, "wb") as bf:
             bf.write(f"--{boundary}\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n{chat_id}\r\n".encode())
@@ -164,7 +150,8 @@ def upload(chat_id: int, path: Path, caption: str) -> None:
         send(chat_id, f"⚠️ Gửi file lỗi: {e}")
     finally:
         try:
-            req.data.close()
+            if req is not None and req.data:
+                req.data.close()
         except Exception:
             pass
         body.unlink(missing_ok=True)
@@ -293,7 +280,7 @@ def ingest(chat_id: int, doc: dict) -> None:
     name = doc.get("file_name", "file.bin")
     size_mb = doc.get("file_size", 0) / 1048576
     public_api = API_BASE == "https://api.telegram.org"
-    hard_cap = 20 if public_api else 2000  # trần cứng của Telegram
+    hard_cap = 20 if public_api else 2000
     if MAX_MB > 0 and size_mb > MAX_MB:
         send(chat_id, f"File {size_mb:.0f} MB vượt mức MAX_UPLOAD_MB={MAX_MB} của bot.")
         return
@@ -342,7 +329,6 @@ def ingest(chat_id: int, doc: dict) -> None:
         upload(chat_id, out, "unpacked")
         return
 
-    # binary lạ: nhận diện + string
     head = dest.read_bytes()[:64]
     kind = "Mach-O" if head[:4] in (b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe") else (
         "ELF" if head[:4] == b"\x7fELF" else ("PE" if head[:2] == b"MZ" else "unknown"))
@@ -469,7 +455,7 @@ def on_update(u: dict) -> None:
 
 def main() -> None:
     if not TOKEN:
-        raise SystemExit("Thiếu BOT_TOKEN trong .env")
+        raise SystemExit("Thiếu BOT_TOKEN trong .env hoặc biến môi trường.")
     threading.Thread(target=worker, daemon=True).start()
     print("ProCode Tool Bot up:", API_BASE)
     offset = 0
