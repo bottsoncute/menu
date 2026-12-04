@@ -1,126 +1,77 @@
 # ProCode Tool Bot
 
-Bot Telegram **chuyên dụng, giới hạn phạm vi**. Chỉ làm 4 việc, ngoài ra từ chối:
+Bot Telegram chuyên dụng, giới hạn trong 4 việc:
 
-1. Viết / sửa / tối ưu code Python
-2. Obfuscate Python (3 cấp)
+1. Viết, sửa và tối ưu code Python
+2. Obfuscate Python (L1/L2/L3)
 3. Deobfuscate / unpack (pyc, marshal, b64/b85/zlib chain, disassembly)
-4. Phân tích + patch `.ipa` / binary iOS (Mach-O)
+4. Phân tích và xử lý `.ipa` / binary iOS (Mach-O)
 
-Phạm vi được khoá ở **system prompt** (`core/ai_scope.py`) — câu hỏi ngoài 4 mảng
-bot trả đúng một câu từ chối, không lan man.
+## Cài đặt và cấu hình
 
-```
-procode_bot/
-├── bot.py               # bot Telegram (long-polling, stdlib)
-├── core/
-│   ├── ai_scope.py      # AI bị giới hạn phạm vi (OpenAI-compatible)
-│   ├── obfuscator.py    # obf L1/L2/L3
-│   ├── deobf.py         # auto-unpack + disassembly + string recovery
-│   ├── macho.py         # đọc/patch Mach-O, quét string, cryptid
-│   └── ipa_tool.py      # IPA: extract / strip / rebrand / pack / sign
-├── token.json.example
-├── .env.example
-├── run.sh
-└── README.md
-```
-
-## 1. Cài đặt
+Bot chỉ đọc cấu hình từ biến môi trường và file `.env`; `token.json` không còn được sử dụng.
 
 ```bash
-cp token.json.example token.json     # điền BOT_TOKEN (+ AI_API_KEY nếu dùng AI)
-./run.sh                             # hoặc: python3 bot.py
+cp .env.example .env
 ```
 
-Cấu hình đọc **token.json trước**, thiếu gì mới lấy từ `.env`. File `token.json`:
+Mở `.env`, điền token Telegram của bạn vào `BOT_TOKEN`. Nếu dùng tính năng AI, điền `AI_API_KEY`. Sau đó chạy:
 
-```json
-{
-  "BOT_TOKEN": "123456789:AAH...",
-  "TG_API_BASE": "",
-  "AI_API_KEY": "YOUR_API_KEY",
-  "AI_BASE_URL": "https://api.openai.com/v1",
-  "AI_MODEL": "gpt-4o-mini",
-  "MAX_QUERIES_PER_DAY": 0,
-  "MAX_UPLOAD_MB": 0
-}
+```bash
+./run.sh
 ```
 
-`MAX_QUERIES_PER_DAY` = 0 → không giới hạn lượt AI. `MAX_UPLOAD_MB` = 0 → bot không chặn file.
+`run.sh` sẽ tạo `.env` từ `.env.example` nếu chưa có và dừng để bạn điền thông tin. Có thể chạy trực tiếp `python3 bot.py`; khi đó `bot.py` tự đọc `.env` trước khi nạp cấu hình AI.
 
-Không cần `pip install`. Python 3.10+.
+Không commit `.env` hoặc token thật. `.gitignore` loại `.env` và các file runtime khỏi Git.
 
-## 2. Dùng
+Các biến cấu hình:
+
+| Biến | Mặc định | Mô tả |
+|---|---|---|
+| `BOT_TOKEN` | — | Token Telegram bắt buộc |
+| `TG_API_BASE` | `https://api.telegram.org` | API Telegram; đặt URL local nếu chạy Bot API server |
+| `AI_API_KEY` | — | API key AI, tùy chọn |
+| `AI_BASE_URL` | `https://api.openai.com/v1` | Endpoint OpenAI-compatible |
+| `AI_MODEL` | `gpt-4o-mini` | Tên model |
+| `MAX_QUERIES_PER_DAY` | `0` | Giới hạn lượt AI mỗi ngày; `0` = không giới hạn |
+| `MAX_UPLOAD_MB` | `0` | Giới hạn file đầu vào; `0` = không giới hạn phía bot |
+| `WORK_DIR` | `./work` | Thư mục làm việc |
+| `OUT_DIR` | `./out` | Thư mục đầu ra |
+
+Python 3.10+; bot Telegram dùng thư viện chuẩn Python.
+
+## Sử dụng
 
 | Gửi gì | Bot làm |
 |---|---|
-| file `.py` | hiện nút **Obf L1 / L2 / L3 / Deobf** |
-| file `.ipa` | phân tích (cryptid, framework, extension) → bóc chữ ký → đóng gói |
-| `.pyc`, `.bin`, `.dylib`, `.so` | bóc lớp / nhận diện Mach-O-ELF-PE + quét string |
-| câu hỏi text | AI trả lời **trong phạm vi 4 mảng** |
+| File `.py` | Hiện nút Obf L1/L2/L3 hoặc Deobf |
+| File `.ipa` | Phân tích, bóc chữ ký, xử lý và đóng gói |
+| `.pyc`, `.bin`, `.dylib`, `.so` | Bóc lớp / nhận diện Mach-O, ELF, PE |
+| Câu hỏi text | AI trả lời trong phạm vi 4 mảng (cần cấu hình AI) |
 
-Lệnh: `/help` `/obf` `/deobf` `/rebuild` `/ipa`
+Lệnh: `/help`, `/obf`, `/deobf`, `/rebuild`, `/ipa`.
 
-**`/rebuild`** — sau khi bóc được disassembly, AI dựng lại source Python gần nhất với logic gốc.
+## Obfuscate / deobfuscate
 
-## 3. Obfuscate 3 cấp
+| Cấp | Kỹ thuật |
+|---|---|
+| L1 | Đổi tên biến/hàm, string base85 + XOR |
+| L2 | L1 + marshal → zlib → base85 |
+| L3 | Marshal nhiều lớp, stub `exec` |
 
-| Cấp | Kỹ thuật | Chặn được |
-|---|---|---|
-| L1 | đổi tên biến/hàm → `_0x…`, string → base85 + XOR | đọc lướt, grep string |
-| L2 | L1 + marshal → zlib → base85 | `decompyle3`, `uncompyle6` |
-| L3 | marshal 3 lớp, stub `exec` tên ngẫu nhiên | gần hết, chỉ còn bytecode thô |
+Hỗ trợ nhận diện stub `b85decode → zlib → marshal → exec`, `.pyc` và chuỗi XOR phổ biến. PyArmor/Nuitka và FairPlay-encrypted IPA không thể tự động giải mã offline trong mọi trường hợp.
 
-## 4. Deobfuscate làm được gì
+## Giới hạn Telegram
 
-- Nhận diện stub `b85decode → zlib → marshal → exec`, bóc ngược tới code object.
-- `.pyc` → bỏ header → marshal → **disassembly đầy đủ** + danh sách const/string đã giải mã.
-- String bị XOR (1 byte, hoặc kiểu `key + i`) → brute + chấm điểm, chọn plaintext đúng.
-- Kết quả đưa cho `/rebuild` để AI dựng lại source.
+Bot API công khai thường giới hạn tải file 20 MB và gửi file 50 MB. Với file lớn, có thể chạy `telegram-bot-api --local` và đặt `TG_API_BASE` trong `.env`, ví dụ:
 
-## 5. Giới hạn thật (đọc để khỏi mất thời gian)
-
-- **PyArmor** (bản thương mại) và **Nuitka** (dịch ra `.so`/máy) **không** bóc tự động được —
-  phải phân tích động (debugger, hook `exec`, dump lúc runtime). Bot báo đúng là không nhận diện được
-  chứ không bịa kết quả.
-- **FairPlay**: file `.ipa` lấy từ App Store còn `cryptid=1` trên slice arm64 thì **không giải mã offline được** —
-  key nằm trong secure enclave, phải dump từ máy jailbreak (frida-ios-dump / bagbak).
-  File đã decrypt sẵn thì bot bóc chữ ký, vá cờ, đổi ID, đóng gói, ký lại được ngay.
-- **Không có obfuscate Python nào "không thể mở"**. L3 làm chi phí gỡ tăng vọt, nhưng bytecode
-  vẫn nằm trong file. Muốn hơn: Nuitka / Cython / đẩy logic lên server.
-
-## 6. Giới hạn lượt hỏi (tuỳ chọn)
-
-```
-MAX_QUERIES_PER_DAY=0     # 0 = không giới hạn (mặc định)
+```dotenv
+TG_API_BASE=http://127.0.0.1:8081
 ```
 
-Đặt `=5` thì mỗi user hỏi AI được 5 câu/ngày, reset 0h giờ VN, bot báo còn lại sau mỗi câu.
-**Chỉ tính lượt gọi AI** (chat + `/rebuild`) — obf, deobf, phân tích `.ipa` chạy local nên **không tính lượt**.
-Bộ đếm lưu ở `work/quota.json`.
+Giới hạn tối đa phụ thuộc Telegram Bot API server.
 
-## 7. Bot API & file lớn
+## AI
 
-Bot API công khai giới hạn **tải về 20 MB**, **gửi đi 50 MB**. IPA game thường 200–400 MB:
-
-```bash
-telegram-bot-api --api-id=<ID> --api-hash=<HASH> --local --http-port=8081 --dir=/var/lib/telegram-bot-api
-# token.json
-"TG_API_BASE": "http://127.0.0.1:8081"
-```
-
-## 8. Trần file thật của Telegram
-
-| Cách chạy | Tải về | Gửi đi |
-|---|---|---|
-| Bot API công khai | **20 MB** | **50 MB** |
-| `telegram-bot-api --local` | **2000 MB** | **2000 MB** |
-
-Đây là **giới hạn cứng của Telegram**, không chỉnh được bằng code bot. Muốn hơn 2 GB thì phải
-dựng endpoint upload riêng (nginx + `client_max_body_size`, hoặc S3) rồi bot gửi link tải,
-chứ không đi qua Telegram được.
-
-## 9. AI
-
-Mặc định gọi endpoint tương thích OpenAI. Điền `AI_API_KEY` của **bạn** vào `token.json`
-(OpenAI / DeepSeek / Groq / Together / Ollama local đều được). Repo không kèm key nào.
+AI dùng endpoint tương thích OpenAI. Có thể cấu hình OpenAI, DeepSeek, Groq, Together hoặc Ollama bằng `AI_BASE_URL`, `AI_MODEL` và `AI_API_KEY`. Repo không chứa API key.
